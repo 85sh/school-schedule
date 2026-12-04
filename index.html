@@ -273,7 +273,7 @@ function render(){
       const {a,b,label}=times(t);
       
       // Перемена
-      if (lastEnd !== null && a !== null && a > lastEnd) {
+      if (lastEnd !== null && a !== null && a > lastEnd && lastEnd !== 480) {
         container.append(el("break-time", `перемена ${a - lastEnd} мин`));
       }
       if (b !== null) lastEnd = b;
@@ -385,7 +385,6 @@ window.onhashchange = () => {
 
 applyTheme();
 render();
-revealNow();
-setInterval(updateNow,30000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)updateNow()});
-</script></body></html>
+</script>
+</body>
+</html>
