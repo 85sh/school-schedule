@@ -1,0 +1,15 @@
+{
+  "name": "Расписание школы №85",
+  "short_name": "Расписание 85",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f6f7fb",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/2838/2838692.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
