@@ -7,8 +7,7 @@ from parse_schedule import parse_full, parse_day
 
 PAGE = "https://xn--85-6kc3bfr2e.xn--80acgfbsl1azdqr.xn--p1ai/?section_id=13"   # раздел «Расписание» на сайте школы
 MONTHS = dict(zip("января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(), range(1, 13)))
-OUT = pathlib.Path(file).with_name("schedule.json")
-
+OUT = pathlib.Path("schedule.json")
 def get(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
 
