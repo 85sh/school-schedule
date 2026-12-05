@@ -1,57 +1,76 @@
-"""Скачивает расписание с сайта школы и обновляет schedule.json.
-Запуск в GitHub Actions: python update.py
-Проверка на своих файлах:  python update.py файл1.pdf файл2.pdf"""
 import re, sys, json, datetime, urllib.request, urllib.parse, tempfile, pathlib
 import pdfplumber
 from parse_schedule import parse_full, parse_day
 
-PAGE = "https://xn--85-6kc3bfr2e.xn--80acgfbsl1azdqr.xn--p1ai/?section_id=13"   # раздел «Расписание» на сайте школы
+PAGE = "https://xn--85-6kc3bfr2e.xn--80acgfbsl1azdqr.xn--p1ai/?section_id=13"
 MONTHS = dict(zip("января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(), range(1, 13)))
 OUT = pathlib.Path("schedule.json")
+
 def get(url):
     return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
 
 def norm(ls):
     ls = [list(l) for l in ls if not (l[0] in (0, 9) and not l[2])]
-    while ls and not ls[-1][2]: ls.pop()
+    while ls and not ls[-1][2]:
+        ls.pop()
     return ls
 
 def pdf_links():
     html = get(PAGE).decode("utf-8", "replace")
-    return [urllib.parse.urljoin(PAGE, h) for h in dict.fromkeys(re.findall(r'href="([^"]+?\.pdf)"', html, re.I))]
+    found = re.findall(r'href="([^"]+)"', html)
+    keep = [h for h in found if re.search(r"\.pdf$|/file/download\?id=\d+", h, re.I)]
+    return list(dict.fromkeys(urllib.parse.urljoin(PAGE, h.replace("&amp;", "&")) for h in keep))
 
 def main(files):
     if not files:
         files = []
         tmp = pathlib.Path(tempfile.mkdtemp())
         for i, u in enumerate(pdf_links()):
-            p = tmp / f"{i}.pdf"; p.write_bytes(get(u)); files.append(str(p))
+            try:
+                data = get(u)
+            except Exception as e:
+                print("  не скачался:", u, e)
+                continue
+            if data[:4] != b"%PDF":
+                print("  не PDF:", u)
+                continue
+            p = tmp / (str(i) + ".pdf")
+            p.write_bytes(data)
+            files.append(str(p))
+            print("  скачан:", u)
     print("Найдено PDF:", len(files))
     old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     classes, changes = old.get("classes"), {}
     today = datetime.date.today()
     for f in files:
         with pdfplumber.open(f) as pdf:
-            text = (pdf.pages[0].extract_text() or "")
-        if re.search(r"5а\s*\(", text) and "Пн" in text:                      # полное расписание 5–11 классов
+            text = pdf.pages[0].extract_text() or ""
+        if re.search(r"5а\s*\(", text) and "Пн" in text:
             o = parse_full(f)
             print("  полное расписание, классов:", len(o))
             if len(o) >= 20:
                 classes = {n: {"cab": v["cab"], "d": {d: norm([[k] + r[k] for k in sorted(r)]) for d, r in v["d"].items()}} for n, v in o.items()}
         else:
-            m = re.search(r"Расписание на \S+,?\s+(\d{1,2})\s+([а-я]+)", text)   # замены на один день
+            m = re.search(r"Расписание на \S+,?\s+(\d{1,2})\s+([а-я]+)", text)
             if not m or m.group(2) not in MONTHS:
                 print("  пропущен (не расписание):", text[:40].replace("\n", " "))
                 continue
             d = datetime.date(today.year, MONTHS[m.group(2)], int(m.group(1)))
             _, o = parse_day(f)
             print("  замены на", d.isoformat(), "классов:", len(o))
-            if classes: changes[d.isoformat()] = {n: norm(v["l"]) for n, v in o.items() if n in classes}
-    if not classes: sys.exit("Полное расписание не найдено — schedule.json не изменён")
-    keep = {k: v for k, v in {old.get("changes", {}), changes}.items() if k >= (today - datetime.timedelta(days=1)).isoformat()}
+            if classes:
+                changes[d.isoformat()] = {n: norm(v["l"]) for n, v in o.items() if n in classes}
+    if not classes:
+        sys.exit("Полное расписание не найдено, schedule.json не изменён")
+    merged = dict(old.get("changes", {}))
+    merged.update(changes)
+    limit = (today - datetime.timedelta(days=1)).isoformat()
+    keep = {k: v for k, v in merged.items() if k >= limit}
     new = {"updated": old.get("updated", "Расписание на 2026–2027 учебный год"), "classes": classes, "changes": keep}
     if new != old:
-        OUT.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8"); print("schedule.json обновлён")
-    else: print("без изменений")
+        OUT.write_text(json.dumps(new, ensure_ascii=False), encoding="utf-8")
+        print("schedule.json обновлён")
+    else:
+        print("без изменений")
 
 main(sys.argv[1:])
