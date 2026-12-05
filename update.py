@@ -1,8 +1,9 @@
-import re, sys, json, datetime, urllib.request, urllib.parse, tempfile, pathlib
+import re, sys, json, hashlib, datetime, urllib.request, urllib.parse, tempfile, pathlib
 import pdfplumber
 from parse_schedule import parse_full, parse_day
 
 PAGE = "https://xn--85-6kc3bfr2e.xn--80acgfbsl1azdqr.xn--p1ai/?section_id=13"
+DRIVE_IDS = ["1Rya5qBCaUk17zlCbTgR2R05qRqstZq7E"]
 MONTHS = dict(zip("января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(), range(1, 13)))
 OUT = pathlib.Path("schedule.json")
 
@@ -15,29 +16,46 @@ def norm(ls):
         ls.pop()
     return ls
 
-def pdf_links():
-    html = get(PAGE).decode("utf-8", "replace")
-    found = re.findall(r'href="([^"]+)"', html)
-    keep = [h for h in found if re.search(r"\.pdf$|/file/download\?id=\d+", h, re.I)]
-    return list(dict.fromkeys(urllib.parse.urljoin(PAGE, h.replace("&amp;", "&")) for h in keep))
+def candidates():
+    groups, ids = [], []
+    try:
+        html = get(PAGE).decode("utf-8", "replace")
+        for h in re.findall(r'href="([^"]+)"', html):
+            if re.search(r"\.pdf$|/file/download\?id=\d+", h, re.I):
+                groups.append([urllib.parse.urljoin(PAGE, h.replace("&amp;", "&"))])
+        ids = re.findall(r"drive\.google\.com/file/d/([\w-]{20,})", html)
+    except Exception as e:
+        print("страница сайта недоступна:", e)
+    for i in dict.fromkeys(DRIVE_IDS + ids):
+        groups.append(["https://drive.google.com/uc?export=download&id=" + i,
+                       "https://drive.usercontent.google.com/download?id=" + i + "&export=download&confirm=t"])
+    return groups
+
+def fetch_pdf(group):
+    for u in group:
+        try:
+            data = get(u)
+        except Exception as e:
+            print("  ошибка:", u, e)
+            continue
+        if data[:4] == b"%PDF":
+            print("  скачан:", u)
+            return data
+    print("  не удалось получить PDF:", group[0])
+    return None
 
 def main(files):
     if not files:
-        files = []
+        files, seen = [], set()
         tmp = pathlib.Path(tempfile.mkdtemp())
-        for i, u in enumerate(pdf_links()):
-            try:
-                data = get(u)
-            except Exception as e:
-                print("  не скачался:", u, e)
+        for i, g in enumerate(candidates()):
+            data = fetch_pdf(g)
+            if not data or hashlib.md5(data).hexdigest() in seen:
                 continue
-            if data[:4] != b"%PDF":
-                print("  не PDF:", u)
-                continue
+            seen.add(hashlib.md5(data).hexdigest())
             p = tmp / (str(i) + ".pdf")
             p.write_bytes(data)
             files.append(str(p))
-            print("  скачан:", u)
     print("Найдено PDF:", len(files))
     old = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     classes, changes = old.get("classes"), {}
